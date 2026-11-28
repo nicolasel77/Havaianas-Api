@@ -2030,6 +2030,16 @@ namespace Havaianas_Api.Datos
             return lista;
         }
 
+        // Reactiva un producto desactivado (no los unificados en otro). Devuelve false si no existe o esta unificado.
+        internal bool activar_producto(int id)
+        {
+            using var conexion = new SqlConnection(connectionString);
+            conexion.Open();
+            using SqlCommand cmd = new SqlCommand("UPDATE productos SET Activo = 1 WHERE ID = @id AND ID_Unificado IS NULL", conexion);
+            cmd.Parameters.AddWithValue("@id", id);
+            return cmd.ExecuteNonQuery() > 0;
+        }
+
         // Producto unificado -> producto que quedo (las sucursales pasan sus ventas y precios y borran el viejo).
         // Los productos desactivados sin unificar (fuera de la lista vigente) van como ID -> mismo ID: asi las sucursales
         // no los reenvian como "solo de la sucursal" (el servidor los volveria a crear activos) y el Escritorio nuevo los oculta.
