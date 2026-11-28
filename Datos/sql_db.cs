@@ -2030,13 +2030,16 @@ namespace Havaianas_Api.Datos
             return lista;
         }
 
-        // Producto unificado -> producto que quedo (las sucursales pasan sus ventas y precios y borran el viejo)
+        // Producto unificado -> producto que quedo (las sucursales pasan sus ventas y precios y borran el viejo).
+        // Los productos desactivados sin unificar (fuera de la lista vigente) van como ID -> mismo ID: asi las sucursales
+        // no los reenvian como "solo de la sucursal" (el servidor los volveria a crear activos) y el Escritorio nuevo los oculta.
+        // Los Escritorios viejos solo unifican si el ID que queda esta en el catalogo, asi que estas filas no les cambian nada.
         internal List<mapeo_id> obtener_unificados()
         {
             var lista = new List<mapeo_id>();
             using var conexion = new SqlConnection(connectionString);
             conexion.Open();
-            using (SqlCommand cmd = new SqlCommand("SELECT ID, ID_Unificado FROM productos WHERE Activo = 0 AND ID_Unificado IS NOT NULL", conexion))
+            using (SqlCommand cmd = new SqlCommand("SELECT ID, ISNULL(ID_Unificado, ID) FROM productos WHERE Activo = 0", conexion))
             using (SqlDataReader reader = cmd.ExecuteReader())
             {
                 while (reader.Read())
