@@ -104,6 +104,18 @@ namespace Havaianas_Api.Controllers
             }
         }
 
+        // Vuelve a activar un producto desactivado (fuera de la lista vigente). Lo usa el Escritorio (Productos > Ver desactivados).
+        // Los unificados en otro (con ID_Unificado) no se reactivan.
+        [HttpPost("{id:int}/Activar")]
+        public ActionResult PostActivar(int id)
+        {
+            if (!sql.activar_producto(id))
+            {
+                return NotFound("El producto no existe o está unificado en otro.");
+            }
+            return Ok();
+        }
+
         // Productos activos del servidor (lo descargan las sucursales)
         [HttpGet("Catalogo")]
         public ActionResult<IEnumerable<productos_sucursal>> GetCatalogo()
