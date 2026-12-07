@@ -14,6 +14,8 @@
         public long ean_2025 { get; set; }
         public string? genero { get; set; }
         public string? curva { get; set; }
+        // Solo lo completa la búsqueda para editar (Productos/Editar); en el resto queda null
+        public bool? activo { get; set; }
 
     }
 }

@@ -2030,6 +2030,114 @@ namespace Havaianas_Api.Datos
             return lista;
         }
 
+        // Productos para editar (WebApp). Sin texto trae los ultimos 200. Los unificados en otro (ID_Unificado) no van.
+        internal IList<productos> buscar_productos_editar(string texto, bool inactivos)
+        {
+            using var conexion = new SqlConnection(connectionString);
+            conexion.Open();
+            string filtro = "ID_Unificado IS NULL AND ISNULL(Activo, 1) = " + (inactivos ? "0" : "1");
+            if (texto != "")
+            {
+                filtro += long.TryParse(texto, out _)
+                    ? " AND (ID = TRY_CONVERT(bigint, @texto) OR Ean_2025 = TRY_CONVERT(bigint, @texto) OR Codigo_Equis = TRY_CONVERT(bigint, @texto) OR Cod_Art = TRY_CONVERT(bigint, @texto))"
+                    : " AND (ISNULL(Descripcion_Codigo, '') + ' ' + ISNULL(Descripcion_Color, '') + ' ' + ISNULL(Talles, '')) LIKE '%' + REPLACE(@texto, ' ', '%') + '%'";
+            }
+            string comando = @"SELECT TOP 200 ID, ISNULL(Orden, 0), ISNULL(Codigo_Equis, 0), ISNULL(Cod_Art, 0), ISNULL(Descripcion_Codigo, ''), ISNULL(Categoria, ''),
+                    ISNULL(Codigo_Color, 0), ISNULL(Descripcion_Color, ''), ISNULL(Talles, ''), ISNULL(Ean_2025, 0), Genero, Curva, CONVERT(bit, ISNULL(Activo, 1))
+                FROM productos WHERE " + filtro + (texto == "" ? " ORDER BY ID DESC" : " ORDER BY Descripcion_Codigo, Descripcion_Color, ID");
+            using SqlCommand cmd = new SqlCommand(comando, conexion);
+            cmd.Parameters.AddWithValue("@texto", texto);
+            using SqlDataReader reader = cmd.ExecuteReader();
+            var lista = new List<productos>();
+            while (reader.Read())
+            {
+                lista.Add(new productos
+                {
+                    id = reader.GetInt32(0),
+                    orden = reader.GetInt32(1),
+                    codigo_equis = reader.GetInt64(2),
+                    cod_art = reader.GetInt32(3),
+                    descripcion_codigo = reader.GetString(4),
+                    categoria = reader.GetString(5),
+                    codigo_color = reader.GetInt32(6),
+                    descripcion_color = reader.GetString(7),
+                    talles = reader.GetString(8),
+                    ean_2025 = reader.GetInt64(9),
+                    genero = reader.IsDBNull(10) ? null : reader.GetString(10),
+                    curva = reader.IsDBNull(11) ? null : reader.GetString(11),
+                    activo = reader.GetBoolean(12)
+                });
+            }
+            return lista;
+        }
+
+        // Otro producto activo (no unificado) con el mismo EAN, o null. EAN 0 = sin EAN, no se controla.
+        internal productos? producto_con_ean(long ean, int idExcluir)
+        {
+            if (ean == 0)
+            {
+                return null;
+            }
+            using var conexion = new SqlConnection(connectionString);
+            conexion.Open();
+            using SqlCommand cmd = new SqlCommand(@"SELECT TOP 1 ID, ISNULL(Descripcion_Codigo, ''), ISNULL(Descripcion_Color, ''), ISNULL(Talles, '')
+                FROM productos WHERE Ean_2025 = @ean AND ID <> @id AND ISNULL(Activo, 1) = 1 AND ID_Unificado IS NULL ORDER BY ID", conexion);
+            cmd.Parameters.AddWithValue("@ean", ean);
+            cmd.Parameters.AddWithValue("@id", idExcluir);
+            using SqlDataReader reader = cmd.ExecuteReader();
+            if (!reader.Read())
+            {
+                return null;
+            }
+            return new productos
+            {
+                id = reader.GetInt32(0),
+                descripcion_codigo = reader.GetString(1),
+                descripcion_color = reader.GetString(2),
+                talles = reader.GetString(3)
+            };
+        }
+
+        // Modifica un producto (no los unificados en otro). Mismos recortes y normalizacion de talle que agregar_producto.
+        internal bool editar_producto(productos p)
+        {
+            using var conexion = new SqlConnection(connectionString);
+            conexion.Open();
+            using SqlCommand cmd = new SqlCommand(@"
+                UPDATE productos SET
+                    Orden = CASE WHEN @orden = 0 THEN Orden ELSE @orden END,
+                    Codigo_Equis = @codigo_equis, Cod_Art = @cod_art,
+                    Descripcion_Codigo = LEFT(@descripcion_codigo, 50), Categoria = LEFT(@categoria, 50),
+                    Genero = CASE WHEN @genero = '' THEN Genero ELSE LEFT(@genero, 50) END,
+                    Curva = CASE WHEN @curva = '' THEN Curva ELSE LEFT(@curva, 50) END,
+                    Codigo_Color = @codigo_color, Descripcion_Color = LEFT(@descripcion_color, 50),
+                    Talles = LEFT(ISNULL(dbo.fn_unif_talle(@talles), @talles), 50), Ean_2025 = @ean_2025
+                WHERE ID = @id AND ID_Unificado IS NULL", conexion);
+            cmd.Parameters.AddWithValue("@id", p.id);
+            cmd.Parameters.AddWithValue("@orden", p.orden);
+            cmd.Parameters.AddWithValue("@codigo_equis", p.codigo_equis);
+            cmd.Parameters.AddWithValue("@cod_art", p.cod_art);
+            cmd.Parameters.AddWithValue("@descripcion_codigo", (p.descripcion_codigo ?? "").Trim());
+            cmd.Parameters.AddWithValue("@categoria", (p.categoria ?? "").Trim());
+            cmd.Parameters.AddWithValue("@genero", (p.genero ?? "").Trim());
+            cmd.Parameters.AddWithValue("@curva", (p.curva ?? "").Trim());
+            cmd.Parameters.AddWithValue("@codigo_color", p.codigo_color);
+            cmd.Parameters.AddWithValue("@descripcion_color", (p.descripcion_color ?? "").Trim());
+            cmd.Parameters.AddWithValue("@talles", (p.talles ?? "").Trim());
+            cmd.Parameters.AddWithValue("@ean_2025", p.ean_2025);
+            return cmd.ExecuteNonQuery() > 0;
+        }
+
+        // Baja logica de un producto activo (no toca ventas ni stock historico).
+        internal bool desactivar_producto(int id)
+        {
+            using var conexion = new SqlConnection(connectionString);
+            conexion.Open();
+            using SqlCommand cmd = new SqlCommand("UPDATE productos SET Activo = 0 WHERE ID = @id AND ISNULL(Activo, 1) = 1 AND ID_Unificado IS NULL", conexion);
+            cmd.Parameters.AddWithValue("@id", id);
+            return cmd.ExecuteNonQuery() > 0;
+        }
+
         // Reactiva un producto desactivado (no los unificados en otro). Devuelve false si no existe o esta unificado.
         internal bool activar_producto(int id)
         {

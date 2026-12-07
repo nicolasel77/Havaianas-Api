@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using System.Linq;
 using Havaianas_Api.Modelos;
 using Havaianas_Api.Datos;
@@ -82,6 +82,48 @@ namespace Havaianas_Api.Controllers
         {
             int nid = sql.agregar_producto(nuevoProducto);
             return Ok(nid);
+        }
+
+        // Búsqueda para la pantalla de edición de productos de la WebApp: por ID / EAN / código equis / cod. art. exactos
+        // o por descripción. Con inactivos = true trae solo los desactivados (los unificados en otro no se muestran).
+        [HttpGet("Editar")]
+        public ActionResult<IList<productos>> GetEditar(string? texto, bool inactivos = false)
+        {
+            return Ok(sql.buscar_productos_editar((texto ?? "").Trim(), inactivos));
+        }
+
+        // Modifica los datos de un producto del catálogo central. Las sucursales lo reciben al bajar el catálogo
+        // (cada 2 h o con Actualizar). 409 si otro producto activo ya tiene ese EAN.
+        [HttpPut("{id:int}")]
+        public ActionResult Put(int id, [FromBody] productos producto)
+        {
+            if (producto == null || string.IsNullOrWhiteSpace(producto.descripcion_codigo))
+            {
+                return BadRequest(new { message = "Falta la descripción del producto." });
+            }
+            producto.id = id;
+            productos? duplicado = sql.producto_con_ean(producto.ean_2025, id);
+            if (duplicado != null)
+            {
+                return Conflict(new { message = $"El EAN {producto.ean_2025} ya es del producto {duplicado.id}: {duplicado.descripcion_codigo} {duplicado.descripcion_color} {duplicado.talles}", producto = duplicado });
+            }
+            if (!sql.editar_producto(producto))
+            {
+                return NotFound(new { message = "El producto no existe o está unificado en otro." });
+            }
+            return Ok(new { message = "Producto guardado." });
+        }
+
+        // Baja lógica (Activo = 0): se conservan ventas, ingresos y traslados. Las sucursales lo dejan de mostrar
+        // y se puede volver a activar con POST Productos/{id}/Activar.
+        [HttpDelete("{id:int}")]
+        public ActionResult Delete(int id)
+        {
+            if (!sql.desactivar_producto(id))
+            {
+                return NotFound(new { message = "El producto no existe o ya estaba desactivado." });
+            }
+            return Ok(new { message = "Producto desactivado." });
         }
 
         // Recibe todos los productos de la base local de una sucursal (para unificar IDs)
