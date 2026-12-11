@@ -47,7 +47,8 @@ namespace Havaianas_Api.Servicios
                 {
                     if (sql.stock_producto(sucursal, producto) != 0m) continue;
                     var datos = sql.datos_venta_producto(sucursal, producto);
-                    if (datos == null || !sql.registrar_aviso_agotado(sucursal, producto)) continue;
+                    // Los productos de "diferencia" del cambio de producto no son mercadería: no se avisan
+                    if (datos == null || sql_db.EsProductoDiferencia(datos.Value.producto) || !sql.registrar_aviso_agotado(sucursal, producto)) continue;
 
                     var (nombreSucursal, nombreProducto, talle, color) = datos.Value;
                     string texto = $"{nombreSucursal} vendió el último {string.Join(" ", new[] { nombreProducto, talle, color }.Where(t => t != ""))}";
