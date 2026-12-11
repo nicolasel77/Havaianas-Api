@@ -732,6 +732,23 @@ namespace Havaianas_Api.Datos
 
         #endregion
 
+        #region " Productos técnicos "
+        // Productos que el Escritorio usa para cobrar la diferencia en un cambio de producto (frmCambio).
+        // No son mercadería: no se muestran en Stock ni en Ventas (listas, totales, gráfico, Excel, más vendidos).
+        // Sí siguen sumando en el resumen por forma de pago, porque es plata que entró a la caja.
+        internal static readonly string[] ProductosDiferencia = { "Diferencia", "Diferencia de cambio" };
+
+        internal static bool EsProductoDiferencia(string? descripcion)
+        {
+            string d = (descripcion ?? "").Trim();
+            return ProductosDiferencia.Any(p => string.Equals(p, d, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Condición SQL que deja afuera esos productos según la columna con su nombre (ej. "nombre_producto")
+        private static string SinProductosDiferencia(string columna) =>
+            $" AND LTRIM(RTRIM(ISNULL({columna}, ''))) NOT IN ({string.Join(", ", ProductosDiferencia.Select(p => "'" + p.Replace("'", "''") + "'"))})";
+        #endregion
+
         #region " Stock "
         /// <summary>
         /// Función para obtener el stock de productos en una sucursal específica y en una fecha determinada
@@ -770,7 +787,8 @@ namespace Havaianas_Api.Datos
 
                         decimal cantidadStock = reader.IsDBNull(ordCantidad) ? 0m : Convert.ToDecimal(reader.GetValue(ordCantidad));
 
-                        if (cantidadStock != 0m || todos)
+                        string descripcion = reader.IsDBNull(reader.GetOrdinal("Descripcion_Codigo")) ? "" : reader.GetString(reader.GetOrdinal("Descripcion_Codigo"));
+                        if ((cantidadStock != 0m || todos) && !EsProductoDiferencia(descripcion))
                         {
                             stock st = new stock
                             {
@@ -778,7 +796,7 @@ namespace Havaianas_Api.Datos
                                 sucursal = reader.IsDBNull(reader.GetOrdinal("sucursal")) ? 0 : reader.GetInt32(reader.GetOrdinal("sucursal")),
                                 nombre = reader.IsDBNull(reader.GetOrdinal("nombre")) ? "" : reader.GetString(reader.GetOrdinal("nombre")),
                                 producto = reader.GetInt32(reader.GetOrdinal("id")),
-                                Descripcion = reader.IsDBNull(reader.GetOrdinal("Descripcion_Codigo")) ? "" : reader.GetString(reader.GetOrdinal("Descripcion_Codigo")),
+                                Descripcion = descripcion,
                                 cantidad = cantidadStock,
                                 importe = reader.IsDBNull(ordTotal) ? 0m : Convert.ToDecimal(reader.GetValue(ordTotal)),
                                 talle = reader.IsDBNull(reader.GetOrdinal("talle")) ? "" : reader.GetString(reader.GetOrdinal("talle")),
@@ -809,6 +827,7 @@ namespace Havaianas_Api.Datos
                     List<stock> stockList = new List<stock>();
                     while (reader.Read())
                     {
+                        if (EsProductoDiferencia(reader.GetString(reader.GetOrdinal("Descripcion_Codigo")))) continue;
                         stock st = new stock
                         {
                             sucursal = reader.GetInt32(reader.GetOrdinal("sucursal")),
@@ -861,7 +880,7 @@ namespace Havaianas_Api.Datos
         internal Modelos.ventas[] ventas(int suc = 0, DateTime? fechaInicio = null, DateTime? fechaFin = null, bool agDia = false, bool agProd = false, bool agTalle = false, bool agColor = false, bool agSuc = false)
         {
 
-            string filtro = " WHERE 1=1";
+            string filtro = " WHERE 1=1" + SinProductosDiferencia("nombre_producto");
             if (suc > 0)
             {
                 filtro += $" AND ID_Sucursal = {suc}";
@@ -1009,7 +1028,7 @@ namespace Havaianas_Api.Datos
         }
         internal Modelos.ventas[] ventas_resumen_mini(int suc = 0, DateTime? fechaInicio = null, DateTime? fechaFin = null)
         {
-            string filtro = " WHERE 1=1";
+            string filtro = " WHERE 1=1" + SinProductosDiferencia("nombre_producto");
             if (suc > 0)
             {
                 filtro += $" AND ID_Sucursal = {suc}";
@@ -1923,6 +1942,7 @@ namespace Havaianas_Api.Datos
             conexion.Open();
             using (SqlCommand cmd = new SqlCommand("SELECT TOP (@cantidad) Descripcion_Codigo, CAST(SUM(Cantidad) AS INT) AS Cantidad, Precio, SUM(SubTotal) AS Total" +
                 " FROM vw_DetalleVentas WHERE (@suc = 0 OR Id_Sucursal = @suc) AND (@fechaInicio IS NULL OR Fecha >= @fechaInicio) AND (@fechaFin IS NULL OR Fecha <= @fechaFin)" +
+                SinProductosDiferencia("Descripcion_Codigo") +
                 " GROUP BY Descripcion_Codigo, Precio ORDER BY SUM(Cantidad) DESC, SUM(SubTotal) DESC", conexion))
             {
                 cmd.Parameters.AddWithValue("@suc", suc);
